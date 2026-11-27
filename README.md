@@ -617,7 +617,7 @@ ENV SWOOLEFY_CLI_ENV=dev
         "swoole/ide-helper": "dev-master",
         "viest/php-ext-xlswriter-ide-helper": "dev-master",
         "phpunit/phpunit": "^11.5"
-    },
+    }
 }
   
 // 终端执行安装

@@ -410,24 +410,64 @@ final class NeuronAiConfig
     }
 
     /**
-     * 是否强制多租户隔离（rag.require_tenant_isolation / RAG_REQUIRE_TENANT_ISOLATION）。
+     * 租户隔离模式：auto（默认）| strict | off。
      *
-     * 为 true 时 RAG 知识库与 Redis ChatHistory 须携带 tenantId（显式参数或 x-tenant-id 头），
-     * 否则 fail-fast。生产默认 true；单测可显式关闭。
+     * - auto：有 tenantId 时按租户隔离；x-tenant-id='' 或无租户时走 global 命名空间，不报错。
+     *   适配当前平台「无租户概念、网关恒写 x-tenant-id 为空字符串」的契约。
+     * - strict：缺 tenantId 时 fail-fast，等价于旧 require_tenant_isolation=true。
+     * - off：完全不做租户前缀。
+     *
+     * 优先级：env RAG_TENANT_MODE > 配置 rag.tenant_mode > auto。
+     */
+    public function tenantIsolationMode(): string
+    {
+        $mode = null;
+        $fromEnv = env(NeuronAiRagEnv::TENANT_MODE, null);
+        if (is_string($fromEnv) && $fromEnv !== '') {
+            $mode = $fromEnv;
+        } else {
+            $fromConfig = $this->ragSection()['tenant_mode'] ?? null;
+            if (is_string($fromConfig) && $fromConfig !== '') {
+                $mode = $fromConfig;
+            }
+        }
+
+        $mode = is_string($mode) ? strtolower(trim($mode)) : 'auto';
+
+        return in_array($mode, ['auto', 'strict', 'off'], true) ? $mode : 'auto';
+    }
+
+    /**
+     * 是否强制要求 tenantId 存在（缺租户时 fail-fast）。
+     *
+     * 兼容旧开关 rag.require_tenant_isolation / RAG_REQUIRE_TENANT_ISOLATION：
+     * 1. env RAG_REQUIRE_TENANT_ISOLATION 显式值优先；
+     * 2. 其次 env RAG_TENANT_MODE=strict 置为 true，off/auto 置为 false；
+     * 3. 再次配置文件显式 require_tenant_isolation（已生成的 neuron_ai.php 兼容）；
+     * 4. 最后按配置 tenant_mode 推导，默认 auto → false。
+     *
+     * 无租户项目无需任何改动即可使用；多租户项目用 strict 或旧开关显式开启。
      */
     public function requireTenantIsolation(): bool
     {
-        $fromConfig = $this->ragSection()['require_tenant_isolation'] ?? true;
+        $fromEnv = env(NeuronAiRagEnv::REQUIRE_TENANT_ISOLATION, null);
+        if (is_string($fromEnv) && $fromEnv !== '') {
+            return filter_var($fromEnv, FILTER_VALIDATE_BOOLEAN);
+        }
 
-        return filter_var(
-            ApplicationConfig::pickStringEnvFirst(
-                ['require_tenant_isolation' => $fromConfig ? '1' : '0'],
-                'require_tenant_isolation',
-                NeuronAiRagEnv::REQUIRE_TENANT_ISOLATION,
-                $fromConfig ? '1' : '0',
-            ),
-            FILTER_VALIDATE_BOOLEAN,
-        );
+        $modeFromEnv = env(NeuronAiRagEnv::TENANT_MODE, null);
+        if (is_string($modeFromEnv) && $modeFromEnv !== '') {
+            $mode = strtolower(trim($modeFromEnv));
+
+            return in_array($mode, ['auto', 'strict', 'off'], true) ? $mode === 'strict' : false;
+        }
+
+        $explicit = $this->ragSection()['require_tenant_isolation'] ?? null;
+        if ($explicit !== null) {
+            return filter_var($explicit, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $this->tenantIsolationMode() === 'strict';
     }
 
     /**

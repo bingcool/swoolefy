@@ -51,7 +51,7 @@ final class AuthContextGoAppTest extends CoroutineTestCase
         });
     }
 
-    public function testSetUserClearsStaleTenantHeaderWhenTenantBecomesEmpty(): void
+    public function testSetUserOverwritesStaleTenantHeaderWithEmptyString(): void
     {
         $this->runInCoroutine(function (): void {
             HeaderContext::clear();
@@ -62,8 +62,9 @@ final class AuthContextGoAppTest extends CoroutineTestCase
 
             FrameworkContext::setUser(new AuthUser(userId: 'user-b'));
             $this->assertSame('user-b', HeaderContext::get(HeaderPropagator::HEADER_USER_ID));
-            $this->assertNull(HeaderContext::get(HeaderPropagator::HEADER_TENANT_ID));
-            $this->assertNull(FrameworkContext::getTenantId());
+            // 网关契约：x-tenant-id 恒存在，无租户写 ''，既覆盖旧值又不制造「缺头」状态。
+            $this->assertSame('', HeaderContext::get(HeaderPropagator::HEADER_TENANT_ID));
+            $this->assertSame('', FrameworkContext::getTenantId());
         });
     }
 

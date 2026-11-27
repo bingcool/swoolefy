@@ -28,8 +28,11 @@ return [
         'embedding_dimension' => (int) env('RAG_EMBEDDING_DIMENSION', 1536),
         // 生产 false；本地单测可 NEURON_ALLOW_FAKE_EMBEDDINGS=1
         'allow_fake_embeddings' => NeuronAiRagEnv::allowFakeEmbeddings(),
-        // 生产 true：RAG 知识库与 Redis ChatHistory 按 x-tenant-id 隔离；单测可 RAG_REQUIRE_TENANT_ISOLATION=0
-        'require_tenant_isolation' => NeuronAiRagEnv::requireTenantIsolation(),
+        // 租户隔离模式：auto（默认，兼容无租户项目）| strict（缺 tenantId 时 fail-fast）| off（不隔离）
+        // 平台网关注入的 x-tenant-id 恒为 ''，因此默认 auto；多租户项目改 strict 或设 RAG_TENANT_MODE=strict。
+        'tenant_mode' => env(NeuronAiRagEnv::TENANT_MODE, 'auto'),
+        // 旧开关兼容：显式设置时优先于 tenant_mode（已生成的 neuron_ai.php 保留此键也兼容）。
+        // 'require_tenant_isolation' => NeuronAiRagEnv::requireTenantIsolation(),
         // 大批量 RAG 入库可切换为 queue，将标准 RagIngestJob 交给业务队列 producer。
         // consumer 侧收到 Job 后调用配置的 handler，并复用 Support 的 IngestionPipeline。
         'ingestion' => [

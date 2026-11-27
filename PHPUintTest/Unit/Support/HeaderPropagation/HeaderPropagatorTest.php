@@ -20,6 +20,7 @@ final class HeaderPropagatorTest extends TestCase
                 'x-user-code' => 'forged-code',
                 'X-Tenant-Id' => 'forged-tenant',
                 'X-User-Name' => 'forged-name',
+                'X-Admin-Id' => 'forged-admin',
                 'X-Client-Ip' => '10.9.8.7',
                 'X-User-Agent' => 'client-agent',
             ],
@@ -32,6 +33,7 @@ final class HeaderPropagatorTest extends TestCase
         $this->assertArrayNotHasKey(HeaderPropagator::HEADER_USER_CODE, $captured);
         $this->assertArrayNotHasKey(HeaderPropagator::HEADER_TENANT_ID, $captured);
         $this->assertArrayNotHasKey(HeaderPropagator::HEADER_USER_NAME, $captured);
+        $this->assertArrayNotHasKey(HeaderPropagator::HEADER_ADMIN_ID, $captured);
         $this->assertSame('203.0.113.10', $captured[HeaderPropagator::HEADER_CLIENT_IP]);
         $this->assertSame('client-agent', $captured[HeaderPropagator::HEADER_USER_AGENT]);
         $this->assertSame('trace-1', $captured[HeaderPropagator::HEADER_TRACE_ID]);
@@ -59,6 +61,7 @@ final class HeaderPropagatorTest extends TestCase
                 'x-user-code' => 'gateway-code',
                 'x-tenant-id' => 'gateway-tenant',
                 'x-user-name' => 'gateway-name',
+                'x-admin-id' => 'gateway-admin',
                 'x-client-ip' => '198.51.100.20',
             ],
             'trace-3',
@@ -70,6 +73,7 @@ final class HeaderPropagatorTest extends TestCase
         $this->assertSame('gateway-code', $captured[HeaderPropagator::HEADER_USER_CODE]);
         $this->assertSame('gateway-tenant', $captured[HeaderPropagator::HEADER_TENANT_ID]);
         $this->assertSame('gateway-name', $captured[HeaderPropagator::HEADER_USER_NAME]);
+        $this->assertSame('gateway-admin', $captured[HeaderPropagator::HEADER_ADMIN_ID]);
         $this->assertSame('198.51.100.20', $captured[HeaderPropagator::HEADER_CLIENT_IP]);
     }
 
@@ -111,16 +115,37 @@ final class HeaderPropagatorTest extends TestCase
         $this->assertSame('server-trace', $captured[HeaderPropagator::HEADER_TRACE_ID]);
     }
 
-    public function testEmptyHeaderValuesAreSkipped(): void
+    /**
+     * 网关 8 头契约：空字符串是合法取值，不能当成「缺头」丢弃。
+     * x-tenant-id='' 表示无租户；x-admin-id='' 表示本次为用户侧请求，无管理后台运营人员登录。
+     */
+    public function testEmptyContractHeadersArePreserved(): void
     {
         $captured = HeaderPropagator::captureIncoming(
-            ['x-user-id' => '', 'x-tenant-id' => '   '],
+            [
+                'x-user-id' => '',
+                'x-tenant-id' => '   ',
+                'x-admin-id' => '',
+                'x-user-code' => '',
+                'x-user-name' => '',
+            ],
             'trace-6',
             ['10.0.0.0/8'],
             '10.1.2.3',
         );
 
-        $this->assertArrayNotHasKey(HeaderPropagator::HEADER_USER_ID, $captured);
-        $this->assertArrayNotHasKey(HeaderPropagator::HEADER_TENANT_ID, $captured);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_USER_ID]);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_TENANT_ID]);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_ADMIN_ID]);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_USER_CODE]);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_USER_NAME]);
+    }
+
+    /** 契约常量必须与网关 HeaderConst::ALL 的 8 个头一致，且不含 x-admin-role。 */
+    public function testContractHeadersMatchGateway(): void
+    {
+        $this->assertCount(8, HeaderPropagator::CONTRACT_HEADERS);
+        $this->assertContains(HeaderPropagator::HEADER_ADMIN_ID, HeaderPropagator::CONTRACT_HEADERS);
+        $this->assertNotContains('x-admin-role', HeaderPropagator::CONTRACT_HEADERS);
     }
 }

@@ -73,7 +73,9 @@ final class FrameworkContext
      * 写入本地登录态，并回写白名单透传头，使出站 HeaderPropagator 与身份对齐。
      *
      * - Context：array 快照（goApp 可拷贝）
-     * - Header：写 x-user-id；tenant 为空时删除 x-tenant-id，避免切换身份后残留上一租户
+     * - Header：写 x-user-id；x-tenant-id 恒写值——有租户写租户 id，无租户写 ''。
+     *   不再删除头：网关契约要求 8 头恒存在，空字符串就是「无租户」的合法取值；
+     *   覆盖写法同时避免切换身份后残留上一租户。
      * - 不写 Authorization（透传层刻意不传播凭证头）
      */
     public static function setUser(AuthUser $user): void
@@ -82,11 +84,10 @@ final class FrameworkContext
         SwooleContext::set(self::AUTH_USER_KEY, $user->toArray());
 
         HeaderContext::put(HeaderPropagator::HEADER_USER_ID, $user->userId);
-        if ($user->tenantId !== null && $user->tenantId !== '') {
-            HeaderContext::put(HeaderPropagator::HEADER_TENANT_ID, $user->tenantId);
-        } else {
-            HeaderContext::remove(HeaderPropagator::HEADER_TENANT_ID);
-        }
+        HeaderContext::put(
+            HeaderPropagator::HEADER_TENANT_ID,
+            ($user->tenantId !== null && $user->tenantId !== '') ? $user->tenantId : '',
+        );
     }
 
     /**
@@ -197,7 +198,13 @@ final class FrameworkContext
             ?? self::get(HeaderPropagator::HEADER_USER_ID, $default);
     }
 
-    /** 语义化租户 id：Auth 优先，可信透传头兜底。 */
+    /**
+     * 语义化租户 id：Auth 优先，可信透传头兜底。
+     *
+     * 返回值可能是 null（未初始化）或 ''（网关注入的无租户标记）。
+     * 业务判断统一用 `if ($tenantId)` 或 TenantScope::resolveTenantId()，
+     * 不要只判断 null；'' 与「用户未加入组织」的历史语义一致。
+     */
     public static function getTenantId(?string $default = null): ?string
     {
         return self::user()?->tenantId

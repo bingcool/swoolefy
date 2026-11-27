@@ -34,7 +34,19 @@ final class NeuronAiRagEnv
     /** 单测 / 本地演示允许 FakeEmbeddings（生产勿开）。 */
     public const ALLOW_FAKE_EMBEDDINGS = 'NEURON_ALLOW_FAKE_EMBEDDINGS';
 
-    /** 生产环境须为 true：RAG 知识库与 Redis ChatHistory 按 tenantId 隔离。 */
+    /**
+     * 租户隔离模式：auto（默认，有租户按租户隔离，无租户走 global）| strict（缺租户 fail-fast）| off（不隔离）。
+     *
+     * 平台当前无租户概念，网关注入的 x-tenant-id 恒为 ''，因此默认 auto 而非 strict。
+     */
+    public const TENANT_MODE = 'RAG_TENANT_MODE';
+
+    /**
+     * 旧开关：显式 true/false 优先于 TENANT_MODE。
+     *
+     * 默认值随平台改为 false：很多项目没有租户 id，不能因为头为空就 fail-fast。
+     * 需要严格隔离的多租户项目请显式设置 RAG_REQUIRE_TENANT_ISOLATION=1 或 TENANT_MODE=strict。
+     */
     public const REQUIRE_TENANT_ISOLATION = 'RAG_REQUIRE_TENANT_ISOLATION';
 
     public const MEILISEARCH_HOST = 'MEILISEARCH_HOST';
@@ -119,9 +131,23 @@ final class NeuronAiRagEnv
         return self::readBool(self::ALLOW_FAKE_EMBEDDINGS, $default);
     }
 
-    public static function requireTenantIsolation(bool $default = true): bool
+    public static function requireTenantIsolation(bool $default = false): bool
     {
         return self::readBool(self::REQUIRE_TENANT_ISOLATION, $default);
+    }
+
+    /**
+     * 租户隔离模式，非法值回退 auto。
+     *
+     * - auto：有 tenantId 就按租户隔离；x-tenant-id='' 或无租户时走 global，不报错
+     * - strict：缺 tenantId 直接抛错（原 require_tenant_isolation=true 语义）
+     * - off：不做租户前缀，全部共享
+     */
+    public static function tenantMode(string $default = 'auto'): string
+    {
+        $mode = strtolower(trim(self::readString(self::TENANT_MODE, $default)));
+
+        return in_array($mode, ['auto', 'strict', 'off'], true) ? $mode : 'auto';
     }
 
     public static function meilisearchHost(string $default = 'http://localhost:7700'): string

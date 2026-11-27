@@ -19,6 +19,13 @@ use RuntimeException;
  * 多租户资源命名空间 —— RAG 知识库、Redis ChatHistory 等按 tenantId 隔离。
  *
  * tenantId 解析顺序：显式参数 → {@see FrameworkContext::getTenantId()}（x-tenant-id 透传头）。
+ *
+ * ## 无租户兼容（平台默认）
+ * 网关契约下 x-tenant-id 恒存在但值为 ''，表示「本请求无租户」，不是错误：
+ * - scopedKnowledgeBase()：不加租户前缀，直接使用知识库名；
+ * - redisChatKeyPrefix()：使用 `chat:_global:thread:` 全局命名空间。
+ * 很多项目没有租户概念，这是预期行为。多租户项目请显式开启
+ * `rag.tenant_mode=strict` 或 `RAG_REQUIRE_TENANT_ISOLATION=1`，缺 tenantId 才 fail-fast。
  */
 final class TenantScope
 {

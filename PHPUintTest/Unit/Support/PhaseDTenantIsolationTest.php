@@ -166,6 +166,8 @@ final class PhaseDTenantIsolationTest extends TestCase
                 'rag' => [
                     'default_vector_store' => NeuronAiVectorStoreName::FILE,
                     'allow_fake_embeddings' => false,
+                    // strict 模式才要求强制租户；无租户项目默认 auto 不应被健康检查误报。
+                    'tenant_mode' => 'strict',
                     'require_tenant_isolation' => false,
                     'embedding_dimension' => 1536,
                     'vector_stores' => [
@@ -222,5 +224,61 @@ final class PhaseDTenantIsolationTest extends TestCase
         } catch (RuntimeException $e) {
             $this->assertTrue(str_contains($e->getMessage(), 'tenantId'), 'missing tenant fails fast');
         }
+    }
+
+    /**
+     * 无租户兼容：网关契约下 x-tenant-id=''，RAG / ChatHistory 走 global 命名空间而非报错。
+     */
+    public function testTenantFreeScopesFallBackToGlobal(): void
+    {
+        $this->assertSame('docs', TenantScope::scopedKnowledgeBase('docs', ''));
+        $this->assertSame('docs', TenantScope::scopedKnowledgeBase('docs', null));
+        $this->assertSame('chat:_global:thread:', TenantScope::redisChatKeyPrefix(''));
+        $this->assertSame('chat:_global:thread:thread-1', TenantScope::redisChatKey('thread-1', ''));
+    }
+
+    /** 默认 auto：有租户按租户隔离，无租户不 fail-fast。 */
+    public function testTenantIsolationModeAutoAllowsEmptyTenant(): void
+    {
+        $config = NeuronAiConfig::fromArray(['rag' => ['tenant_mode' => 'auto']]);
+        $this->assertSame('auto', $config->tenantIsolationMode());
+        $this->assertFalse($config->requireTenantIsolation());
+
+        $this->assertSame(
+            'docs',
+            TenantScope::scopedKnowledgeBase('docs', '', $config->requireTenantIsolation()),
+        );
+    }
+
+    /** strict 模式保持旧语义：缺 tenantId 必须 fail-fast。 */
+    public function testTenantIsolationModeStrictRequiresTenant(): void
+    {
+        $config = NeuronAiConfig::fromArray(['rag' => ['tenant_mode' => 'strict']]);
+        $this->assertSame('strict', $config->tenantIsolationMode());
+        $this->assertTrue($config->requireTenantIsolation());
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('tenantId');
+        TenantScope::scopedKnowledgeBase('docs', '', $config->requireTenantIsolation());
+    }
+
+    /** 旧开关 require_tenant_isolation 显式设置时优先于 tenant_mode，保证已生成配置兼容。 */
+    public function testLegacyRequireSwitchOverridesMode(): void
+    {
+        $config = NeuronAiConfig::fromArray([
+            'rag' => [
+                'tenant_mode' => 'auto',
+                'require_tenant_isolation' => true,
+            ],
+        ]);
+        $this->assertTrue($config->requireTenantIsolation());
+
+        $off = NeuronAiConfig::fromArray([
+            'rag' => [
+                'tenant_mode' => 'strict',
+                'require_tenant_isolation' => false,
+            ],
+        ]);
+        $this->assertFalse($off->requireTenantIsolation());
     }
 }

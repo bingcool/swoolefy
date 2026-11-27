@@ -103,9 +103,14 @@ final class ProductionHealthCheck
             $errors[] = 'neuron: rag.embedding_dimension must be positive';
         }
 
-        // 生产环境须开启多租户隔离，避免 RAG / Redis ChatHistory 跨租户串数据
-        if (!$config->allowFakeEmbeddings() && !$config->requireTenantIsolation()) {
-            $errors[] = 'neuron: rag.require_tenant_isolation must be true in production (RAG / ChatHistory tenant isolation)';
+        // 多租户项目（strict）必须强制 tenantId，避免 RAG / Redis ChatHistory 跨租户串数据。
+        // 无租户项目默认 auto：x-tenant-id='' 走 global 命名空间，不再误报为配置错误。
+        if (!$config->allowFakeEmbeddings()
+            && $config->tenantIsolationMode() === 'strict'
+            && !$config->requireTenantIsolation()) {
+            $errors[] = 'neuron: rag.require_tenant_isolation must be true when rag.tenant_mode=strict '
+                . '(RAG / ChatHistory tenant isolation); set RAG_REQUIRE_TENANT_ISOLATION=1, '
+                . 'or use rag.tenant_mode=auto for tenant-free projects';
         }
 
         // 预校验所有已配置 Provider baseUri 与 MCP url 是否通过 OutboundUrlGuard
