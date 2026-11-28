@@ -116,8 +116,9 @@ final class HeaderPropagatorTest extends TestCase
     }
 
     /**
-     * 网关 8 头契约：空字符串是合法取值，不能当成「缺头」丢弃。
-     * x-tenant-id='' 表示无租户；x-admin-id='' 表示本次为用户侧请求，无管理后台运营人员登录。
+     * 网关 9 头契约：空字符串是合法取值，不能当成「缺头」丢弃。
+     * x-tenant-id='' 表示无租户；x-admin-id='' 表示本次为用户侧请求，无管理后台运营人员登录；
+     * x-app-code='' 表示网关未识别出客户端端形态。
      */
     public function testEmptyContractHeadersArePreserved(): void
     {
@@ -128,6 +129,7 @@ final class HeaderPropagatorTest extends TestCase
                 'x-admin-id' => '',
                 'x-user-code' => '',
                 'x-user-name' => '',
+                'x-app-code' => '',
             ],
             'trace-6',
             ['10.0.0.0/8'],
@@ -139,13 +141,32 @@ final class HeaderPropagatorTest extends TestCase
         $this->assertSame('', $captured[HeaderPropagator::HEADER_ADMIN_ID]);
         $this->assertSame('', $captured[HeaderPropagator::HEADER_USER_CODE]);
         $this->assertSame('', $captured[HeaderPropagator::HEADER_USER_NAME]);
+        $this->assertSame('', $captured[HeaderPropagator::HEADER_APP_CODE]);
     }
 
-    /** 契约常量必须与网关 HeaderConst::ALL 的 8 个头一致，且不含 x-admin-role。 */
+    /**
+     * x-app-code 是客户端自述的端形态，不是身份头：
+     * 即使来源不可信也照常透传，与 x-user-agent 同级别。
+     */
+    public function testAppCodeIsPropagatedFromUntrustedSource(): void
+    {
+        $captured = HeaderPropagator::captureIncoming(
+            ['X-App-Code' => 'ios', 'x-user-id' => 'forged-user'],
+            'trace-7',
+            [],
+            '203.0.113.10',
+        );
+
+        $this->assertSame('ios', $captured[HeaderPropagator::HEADER_APP_CODE]);
+        $this->assertArrayNotHasKey(HeaderPropagator::HEADER_USER_ID, $captured);
+    }
+
+    /** 契约常量必须与网关 HeaderConst::IDENTITY_HEADERS 的 9 个头一致，且不含 x-admin-role。 */
     public function testContractHeadersMatchGateway(): void
     {
-        $this->assertCount(8, HeaderPropagator::CONTRACT_HEADERS);
+        $this->assertCount(9, HeaderPropagator::CONTRACT_HEADERS);
         $this->assertContains(HeaderPropagator::HEADER_ADMIN_ID, HeaderPropagator::CONTRACT_HEADERS);
+        $this->assertContains(HeaderPropagator::HEADER_APP_CODE, HeaderPropagator::CONTRACT_HEADERS);
         $this->assertNotContains('x-admin-role', HeaderPropagator::CONTRACT_HEADERS);
     }
 }
