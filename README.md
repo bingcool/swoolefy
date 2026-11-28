@@ -1101,6 +1101,13 @@ class TestController extends BController {
 
 开发者可以根据实际使用适当调整
 
+> **同机多服务提示**：`master_process_name` / `manager_process_name` / `worker_process_name`
+> 是进程名的**基础名**，各服务默认值相同。为了让「停 A 服务不会误杀 B 服务」，
+> 框架会把服务标识（`WORKER_SERVICE_DIR_NAME`，取不到时用 `START_DIR_ROOT` 的目录名）
+> 拼进进程标题前缀，形如 `[App-cli-swoolefy:mid-user-service]:php-swoolefy-http-master`；
+> 停止服务时按这个带标识的前缀 `pkill -f`。两个常量都取不到时退回旧的按名清理
+> （行为与之前一致，但同机多服务就会互相误杀）。详见 `Swoolefy\Core\ProcessScope`。
+
 ```php
 $dc = \Swoolefy\Core\SystemEnv::loadDcEnv();
 

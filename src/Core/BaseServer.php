@@ -365,6 +365,12 @@ class BaseServer
     }
 
     /**
+     * 进程标题前缀，形如 `[App-cli-swoolefy]`。
+     *
+     * 同机多服务时再拼上服务标识：`[App-cli-swoolefy:mid-user-service]`。
+     * 停止服务要按前缀 `pkill -f`，前缀不带服务标识就会误杀同机其它服务的 worker
+     * （详见 {@see ProcessScope} 类头）。
+     *
      * @return string
      */
     public static function getAppPrefix()
@@ -379,7 +385,7 @@ class BaseServer
                 $serviceName = 'script';
             }
         }
-        return '['.self::getAppName() . '-'.$serviceName.'-swoolefy'.']';
+        return ProcessScope::decoratePrefix('['.self::getAppName() . '-'.$serviceName.'-swoolefy'.']');
     }
 
     /**

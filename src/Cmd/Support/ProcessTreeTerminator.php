@@ -4,13 +4,29 @@ declare(strict_types=1);
 
 namespace Swoolefy\Cmd\Support;
 
+use Swoolefy\Core\BaseServer;
 use Swoolefy\Core\Exec;
+use Swoolefy\Core\ProcessScope;
 
 /**
  * 按 Master PID 或进程名清理 Swoole HTTP 进程树（含 Manager、Worker、自定义进程）。
+ *
+ * ## 为什么不能直接按进程名 pkill
+ *
+ * 同一台机器上跑多个服务时，所有服务的进程名都叫 `php-swoolefy-http-master` /
+ * `-manager` / `-worker`——名字里没有服务标识。按名字 `pkill -f` 会命中同机**每个**服务的
+ * 同名进程：停 A 服务，B、C 的 worker 一起被杀，master 还在却没人 accept，表现为
+ * 「端口偶发挂住 / 服务半死」。
+ *
+ * 所以这里先尝试按**服务前缀**清理（前缀里带服务目录名，见 {@see ProcessScope}），
+ * 一次覆盖 master、manager、worker、custom process；拿不到服务标识时才退回旧的按名清理，
+ * 保持对老项目的兼容。
  */
 final class ProcessTreeTerminator
 {
+    /** 一个 CLI 进程内只需按服务前缀清理一次，避免 terminate 里多次调用重复 pkill */
+    private static bool $serviceScopeKilled = false;
+
     public static function terminateHttpServerTree(
         int $masterPid,
         string $masterProcessName,
@@ -92,10 +108,45 @@ final class ProcessTreeTerminator
             return;
         }
 
+        // 有服务标识：按前缀清一次就够（前缀覆盖本服务所有进程），且不会波及其它服务
+        if (self::killByServiceScope()) {
+            return;
+        }
+
         $pattern = escapeshellarg($processTitle);
         (new Exec())->run("pkill -f {$pattern} 2>/dev/null || true");
         usleep(200_000);
         (new Exec())->run("pkill -9 -f {$pattern} 2>/dev/null || true");
+    }
+
+    /**
+     * 按服务前缀清理本服务的全部进程（master/manager/worker/task/user process）。
+     *
+     * @return bool 是否执行了按前缀清理；`false` 表示拿不到服务标识、调用方应退回按名清理
+     */
+    public static function killByServiceScope(): bool
+    {
+        if (!ProcessScope::has()) {
+            return false;
+        }
+        if (self::$serviceScopeKilled) {
+            return true;
+        }
+
+        $pattern = ProcessScope::pkillPattern(BaseServer::getAppPrefix());
+        if ('' === $pattern) {
+            return false;
+        }
+
+        self::$serviceScopeKilled = true;
+
+        // 两步：先温和再强杀，给正在收尾的 worker 一点时间写日志
+        $quoted = escapeshellarg($pattern);
+        (new Exec())->run("pkill -f {$quoted} 2>/dev/null || true");
+        usleep(200_000);
+        (new Exec())->run("pkill -9 -f {$quoted} 2>/dev/null || true");
+
+        return true;
     }
 
     public static function isAlive(int $pid): bool
