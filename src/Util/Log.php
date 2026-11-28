@@ -24,6 +24,7 @@ use Swoolefy\Core\Log\StreamHandler;
 use Swoolefy\Core\Swoole;
 use Swoolefy\Core\SystemEnv;
 use Swoolefy\Core\Coroutine\Context as SwooleContext;
+use Swoolefy\Http\RequestInput;
 
 /**
  * Class Log
@@ -125,6 +126,15 @@ class Log
      * @var int
      */
     protected $handlerInodeCheckInterval = 2;
+
+    /**
+     * 是否在每条日志里附带 request_params（请求体解析结果）。
+     *
+     * 默认 true，与既有行为一致。网关这类「原样转发、不解析业务报文」的服务可以
+     * 用 setWithRequestParams(false) 关掉，避免每次写日志都 json_decode 一遍 body。
+     * @var bool
+     */
+    protected $withRequestParams = true;
 
     /**
      * @param string $type
@@ -543,15 +553,7 @@ class Log
         $records['process_id'] = (int)getmypid();
         if (Swfy::isWorkerProcess()) {
             $records['process'] = 'cli_worker';
-            if ($App instanceof App) {
-                $requestInput = $App->requestInput;
-                $records['method'] = $requestInput->getMethod();
-                $records['route'] = $requestInput->getRequestUri();
-                $records['request_params'] = $requestInput->getRequestParams();
-            }else if ($App instanceof Swoole) {
-                $records['route'] = $App->getServiceHandle();
-                $records['request_params'] = $App->getMixedParams();
-            }
+            $this->fillRequestFields($records, $App);
         } else if (Swfy::isTaskProcess()) {
             $records['process'] = 'cli_task';
         } else if (Swfy::isSelfProcess()) {
@@ -568,6 +570,55 @@ class Log
         }
 
         return $records;
+    }
+
+    /**
+     * 采集请求维度字段：method / route / request_params。
+     *
+     * request_params 需要解析请求体，body 不是合法 JSON 时 getRequestParams() 会抛
+     * InvalidJsonException。让它冒泡会连累整条日志被 writeLog() 的 catch 丢掉——
+     * 日志是观测兜底，不能因为「取字段失败」而消失，所以这里整体降级：
+     * 保留 pushProcessor 里设好的默认值（method/route 空串、request_params 空数组）。
+     *
+     * @param array $records
+     * @param mixed $app
+     */
+    protected function fillRequestFields(array &$records, $app): void
+    {
+        try {
+            if ($app instanceof App) {
+                $requestInput = $app->requestInput;
+                if (!$requestInput instanceof RequestInput) {
+                    return;
+                }
+                $records['method'] = $requestInput->getMethod();
+                $records['route'] = $requestInput->getRequestUri();
+                if ($this->withRequestParams) {
+                    $records['request_params'] = $requestInput->getRequestParams();
+                }
+            } else if ($app instanceof Swoole) {
+                $records['route'] = $app->getServiceHandle();
+                if ($this->withRequestParams) {
+                    $records['request_params'] = $app->getMixedParams();
+                }
+            }
+        } catch (\Throwable) {
+            // 解析失败不改变已填字段，日志照常落盘
+        }
+    }
+
+    /**
+     * 关闭后日志不再解析请求体，request_params 固定为空数组。
+     *
+     * 适用于网关这类原样转发、不解析业务报文的服务。
+     *
+     * @param bool $withRequestParams
+     * @return $this
+     */
+    public function setWithRequestParams(bool $withRequestParams)
+    {
+        $this->withRequestParams = $withRequestParams;
+        return $this;
     }
 
     /**
