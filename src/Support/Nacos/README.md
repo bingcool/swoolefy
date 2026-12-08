@@ -177,6 +177,8 @@ $registrar->register();
 
 框架内置 `NacosRegisterServiceProcess` 会在 Swoole 服务启动就绪后自动注册并心跳；也可在自定义进程中调用 `ServiceRegister`。
 
+心跳会识别 Nacos 的 `code=20404`（实例已不存在）。该响应虽然是 HTTP 200，但会按失败处理并进入重新注册流程，避免机器休眠/长连接断开后实例被清掉却永远不回来。
+
 ## DiscoveryClient
 
 ```php

@@ -459,6 +459,17 @@ final class ServiceRegister
      */
     private function applyBeatResponse(BeatResponse $response): void
     {
+        // Nacos 对已删除实例返回 HTTP 200 + code=20404；
+        // 只看 HTTP 状态码会把它当成心跳成功，实例永远不会重新注册。
+        if (20404 === $response->getCode()) {
+            throw new \RuntimeException(sprintf(
+                'nacos instance not found (code 20404): %s:%d -> %s',
+                $this->registeredIp,
+                $this->registeredPort,
+                $this->registeredServiceName,
+            ));
+        }
+
         $interval = $response->getClientBeatInterval();
         // 以服务端下发的间隔为准，上限 8s（Nacos 约 15s 无心跳即不健康）
         if ($interval > 0 && $interval !== $this->clientBeatIntervalMs) {
