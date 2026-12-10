@@ -181,13 +181,23 @@ final class AuthIdentityRoleSourceTest extends TestCase
             Application::setApp(new App());
             $owned = true;
         }
+        // 前面的用例可能把 APP_PATH 切到 Test，App 会从 Test/Protocol/conf.php
+        // 自动解析出 auth.role_resolver；本用例需要自己控制 resolver 是否存在。
+        $previousAppConf = BaseServer::getAppConf();
+        $isolatedAppConf = $previousAppConf;
+        $isolatedAppConf['components'] = [];
+        BaseServer::setAppConf($isolatedAppConf);
+
+        $app = Application::getApp();
+        $app->clearComponent('auth.role_resolver');
         if ($resolver !== null) {
-            Application::getApp()->creatObject('auth.role_resolver', static fn () => $resolver);
+            $app->creatObject('auth.role_resolver', static fn () => $resolver);
         }
         try {
             $fn();
         } finally {
             FrameworkContext::clearUser();
+            BaseServer::setAppConf($previousAppConf);
             if ($owned) {
                 Application::removeApp();
             }

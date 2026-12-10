@@ -25,7 +25,7 @@ final class CronForkRunnerPidFileSlotTest extends TestCase
     {
         foreach ($this->childPids as $pid) {
             if ($pid > 0 && \Swoole\Process::kill($pid, 0)) {
-                \Swoole\Process::kill($pid, SIGTERM);
+                \Swoole\Process::kill($pid, SIGKILL);
             }
         }
         foreach ($this->tempFiles as $file) {
@@ -88,7 +88,8 @@ final class CronForkRunnerPidFileSlotTest extends TestCase
         $this->assertCount(1, $runner->gcExitProcess(), 'alive process without pid_file still waits');
         $this->assertCount(1, $this->pool($runner), 'slot stays occupied until the process exits');
 
-        \Swoole\Process::kill($pool[0]->pid, SIGTERM);
+        // 测试 runner 可能忽略 SIGTERM，用 SIGKILL 保证子进程一定退出。
+        \Swoole\Process::kill($pool[0]->pid, SIGKILL);
         $deadline = microtime(true) + 2.0;
         while (microtime(true) < $deadline && \Swoole\Process::kill($pool[0]->pid, 0)) {
             usleep(20000);

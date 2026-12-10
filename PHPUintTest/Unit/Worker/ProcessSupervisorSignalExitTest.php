@@ -25,6 +25,16 @@ final class ProcessSupervisorSignalExitTest extends TestCase
             if (Process::kill($pid, 0)) {
                 Process::kill($pid, SIGKILL);
             }
+            // SIGKILL 到内核真正回收有窗口期；只 wait 一次会把僵尸留到下一个用例，
+            // 下一个用例的 rebootOrExitHandle 就会把它当成一次信号退出。
+            $status = 0;
+            for ($i = 0; $i < 100; ++$i) {
+                $reaped = pcntl_waitpid($pid, $status, WNOHANG);
+                if ($reaped === $pid || $reaped === -1) {
+                    break;
+                }
+                usleep(10000);
+            }
         }
         while (Process::wait(false)) {
         }
@@ -63,7 +73,9 @@ final class ProcessSupervisorSignalExitTest extends TestCase
         ]);
         $manager->getSignalShutdown()->setExiting(true);
 
-        Process::kill($pid, SIGTERM);
+        // 测试 runner 可能把 SIGTERM 设为 ignored（Swoole 子进程还会继承该处理）；
+        // 这里只验证 signal>0 的关机/缩容分支，用不可被屏蔽的 SIGKILL 制造信号退出。
+        Process::kill($pid, SIGKILL);
 
         $this->handleUntil(
             $manager->getSupervisor(),
@@ -92,7 +104,9 @@ final class ProcessSupervisorSignalExitTest extends TestCase
         ]);
         $registry->markStoppingDynamic($pid, $processName);
 
-        Process::kill($pid, SIGTERM);
+        // 测试 runner 可能把 SIGTERM 设为 ignored（Swoole 子进程还会继承该处理）；
+        // 这里只验证 signal>0 的关机/缩容分支，用不可被屏蔽的 SIGKILL 制造信号退出。
+        Process::kill($pid, SIGKILL);
 
         $this->handleUntil(
             $manager->getSupervisor(),
